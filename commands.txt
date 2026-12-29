@@ -1,0 +1,20 @@
+start - Welcome message
+help - All commands by category
+ask - Ask anything
+detail - Explain in detail
+summary - Summarize chat or message
+search - Search the web
+transcript - Transcribe voice or audio
+speak - Text to voice note
+q - Quote message as sticker
+specs - Device tech specs
+codename - Device codename lookup
+whatis - Explain a tech term
+roast - Savage comedic roast
+remind - Set a reminder
+games - Toggle card games (admin)
+collection - View your cards
+top - Group card leaderboard
+reset - Clear chat context (admin)
+ping - Check bot status
+privacy - Privacy Policy

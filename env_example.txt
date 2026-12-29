@@ -1,0 +1,40 @@
+# Telegram Bot Token from @BotFather
+BOT_TOKEN=YOUR_TELEGRAM_BOT_TOKEN
+
+# Gemini API keys (comma-separated, no spaces; never commit real keys)
+GEMINI_API_KEYS=KEY_1,KEY_2,KEY_3
+
+# Optional OpenCode API fallback (triggers only after all Gemini keys fail)
+# Leave blank to disable
+OPENCODE_API_KEY=
+# Defaults are built into bot.py; uncomment only to override
+# OPENCODE_TEXT_MODEL=deepseek-v4.1-flash-free
+# OPENCODE_TEXT_BACKUP_MODEL=hy4-flash-free
+# OPENCODE_MEDIA_MODEL=mimo-v2.6-flash-free
+
+# Configurable Gemini model identifier (check Google AI Studio for current supported models)
+# Example: gemini-3.5-flash-lite
+GEMINI_MODEL=YOUR_GEMINI_MODEL
+# Optional separate model for /search (leave blank to use GEMINI_MODEL)
+GEMINI_SEARCH_MODEL=gemini-2.5-flash-lite
+
+# Public HTTPS URL hosting your Privacy Policy (e.g. Telegraph or GitHub Pages)
+PRIVACY_POLICY_URL=YOUR_PUBLIC_PRIVACY_POLICY_URL
+
+# Optional tuning settings (defaults shown)
+ENABLE_WEB_SEARCH=true
+MAX_CONTEXT_MESSAGES=50
+REQUEST_TIMEOUT_SECONDS=60
+RATE_LIMIT_PER_MINUTE=20
+CONCURRENT_UPDATES=8
+LOG_LEVEL=INFO
+
+# Owner Telegram user ID for /broadcast from bot PM
+OWNER_ID=YOUR_TELEGRAM_USER_ID
+CHATS_FILE_PATH=chats.json
+
+# Optional v2.0 SQLite database path and extra links
+DB_FILE=bot_data.db
+# Optional inline buttons on /start and /donate (leave blank to hide)
+DONATE_URL=
+UPDATES_CHANNEL_URL=
