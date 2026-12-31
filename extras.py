@@ -1,4 +1,4 @@
-"""Extras module for SHR Get Chatbot (@SHRGetChatbot) v2.1.
+"""Extras module for SHR Get Chatbot (@SHRGetChatbot) v2.1.1.
 
 Includes:
 - /speak [-m|-f] [-lang] <text> (or reply) via edge-tts neural voices (600-char cap, RAM only)
@@ -49,6 +49,7 @@ VOICE_HI_IN = "hi-IN-SwaraNeural"
 # Neural voice map: lang_key -> (female_voice, male_voice)
 TTS_VOICES: dict[str, tuple[str, str]] = {
     "hi": ("hi-IN-SwaraNeural", "hi-IN-MadhurNeural"),
+    "bn": ("bn-IN-TanishaaNeural", "bn-IN-BashkarNeural"),
     "en-in": ("en-IN-NeerjaNeural", "en-IN-PrabhatNeural"),
     "en-us": ("en-US-AriaNeural", "en-US-GuyNeural"),
     "en-gb": ("en-GB-SoniaNeural", "en-GB-RyanNeural"),
@@ -64,6 +65,9 @@ TTS_VOICES: dict[str, tuple[str, str]] = {
 _TTS_LANG_ALIASES: dict[str, str] = {
     "hi": "hi",
     "hindi": "hi",
+    "bn": "bn",
+    "bengali": "bn",
+    "bangla": "bn",
     "en-in": "en-in",
     "in": "en-in",
     "en-us": "en-us",
@@ -95,6 +99,7 @@ ALLOWED_REACTION_EMOJIS = frozenset({
 
 # Common Devanagari Unicode range for automatic Hindi vs English voice selection
 _DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+_BENGALI_RE = re.compile(r"[\u0980-\u09FF]")
 # Common Hinglish cues for more natural Indian voice selection
 _HINGLISH_CUES_RE = re.compile(
     r"\b(kya|hai|nahi|nhi|bhai|yaar|aaj|kal|mera|tera|hum|tum|kaise|kaisa|accha|achha|batao|karo|shuru)\b",
@@ -186,6 +191,8 @@ def detect_tts_lang(text: str) -> str:
         return "ko"
     if _DEVANAGARI_RE.search(text):
         return "hi"
+    if _BENGALI_RE.search(text):
+        return "bn"
     if _ARABIC_SCRIPT_RE.search(text):
         return "ur"
     if _INDONESIAN_CUES_RE.search(text):
@@ -290,7 +297,7 @@ async def cmd_speak(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await message.reply_text(
             "Usage: <code>/speak hello everyone</code> (or reply with <code>/speak</code>).\n"
             "Flags: <code>-m</code> male, <code>-f</code> female, and accent tags "
-            "<code>-hi -en-in -en-us -en-gb -ur -ar -id -ja -ko -es -fr</code>.\n"
+            "<code>-hi -bn -en-in -en-us -en-gb -ur -ar -id -ja -ko -es -fr</code>.\n"
             "Example: <code>/speak -m -en-gb good morning</code>",
             parse_mode=ParseMode.HTML,
         )
