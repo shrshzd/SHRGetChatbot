@@ -530,17 +530,17 @@ async def _fetch_curated_image(name: str, show: str) -> str:
         async with httpx.AsyncClient(timeout=8.0, headers=_HTTP_HEADERS) as client:
             resp = await client.get(
                 JIKAN_CHARACTERS_URL,
-                params={"q": name, "limit": 1},
+                params={"q": name, "limit": 3},
             )
         if resp.status_code == 200:
             items = resp.json().get("data") or []
-            if items:
+            for item in items:
                 img = (
-                    ((items[0].get("images") or {}).get("jpg") or {}).get("image_url")
-                    or ((items[0].get("images") or {}).get("webp") or {}).get("image_url")
+                    ((item.get("images") or {}).get("jpg") or {}).get("image_url")
+                    or ((item.get("images") or {}).get("webp") or {}).get("image_url")
                     or ""
                 )
-                if img:
+                if img and "questionmark" not in str(img).lower():
                     _curated_image_cache[cache_key] = str(img)
                     return str(img)
     except Exception as exc:
@@ -566,11 +566,17 @@ async def _fetch_curated_image(name: str, show: str) -> str:
 
 
 async def _pick_spawn_character() -> tuple[str, str, str]:
-    """Mix curated multi-universe shows (55%) with random Jikan anime characters (45%)."""
+    """Mix curated multi-universe shows (55%) with random Jikan anime characters (45%).
+
+    Retries up to 4 curated characters to ensure spawns almost always have a real image,
+    falling back to random Jikan characters if none return an image URL.
+    """
     if random.random() < 0.55:
-        name, show = random.choice(FALLBACK_CHARACTERS)
-        img = await _fetch_curated_image(name, show)
-        return name, show, img
+        candidates = random.sample(FALLBACK_CHARACTERS, k=min(4, len(FALLBACK_CHARACTERS)))
+        for name, show in candidates:
+            img = await _fetch_curated_image(name, show)
+            if img:
+                return name, show, img
     return await _fetch_random_jikan_character()
 
 

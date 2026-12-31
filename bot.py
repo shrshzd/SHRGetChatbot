@@ -2876,6 +2876,10 @@ async def handle_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE
                     parse_mode=ParseMode.HTML,
                 )
                 return
+            reply_from_bot = bool(reply_msg.from_user and reply_msg.from_user.id == bot_id)
+            reply_body = (reply_msg.text or reply_msg.caption or "")
+            if reply_from_bot and reply_body.startswith("A new character appeared!"):
+                return
         if not should_activate_in_group(message, text, bot_id):
             return
         if not is_reply_to_bot(message, bot_id) and STANDALONE_GREETING_RE.match(text):
