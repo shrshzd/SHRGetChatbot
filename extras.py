@@ -1,7 +1,7 @@
-"""Extras module for SHR Get Chatbot (@SHRGetChatbot) v2.0.
+"""Extras module for SHR Get Chatbot (@SHRGetChatbot) v2.1.
 
 Includes:
-- /speak <text> (or reply /speak) via edge-tts neural voices (600-char cap, RAM only)
+- /speak [-m|-f] [-lang] <text> (or reply) via edge-tts neural voices (600-char cap, RAM only)
 - /q or /quote QuotLy-style dark-theme 512px WebP sticker via Pillow (RAM only)
 - Restricted emoji reactions via `SHR react ...` (10s cooldown + clean whitelist)
 - Optional sticker reply to stickers (DM or reply-to-bot only)
@@ -12,6 +12,8 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+import os
+import random
 import re
 import shutil
 import textwrap
@@ -44,6 +46,46 @@ SPEAK_MAX_CHARS = 600
 VOICE_EN_IN = "en-IN-NeerjaNeural"
 VOICE_HI_IN = "hi-IN-SwaraNeural"
 
+# Neural voice map: lang_key -> (female_voice, male_voice)
+TTS_VOICES: dict[str, tuple[str, str]] = {
+    "hi": ("hi-IN-SwaraNeural", "hi-IN-MadhurNeural"),
+    "en-in": ("en-IN-NeerjaNeural", "en-IN-PrabhatNeural"),
+    "en-us": ("en-US-AriaNeural", "en-US-GuyNeural"),
+    "en-gb": ("en-GB-SoniaNeural", "en-GB-RyanNeural"),
+    "ur": ("ur-PK-UzmaNeural", "ur-PK-AsadNeural"),
+    "ar": ("ar-SA-ZariyahNeural", "ar-SA-HamedNeural"),
+    "id": ("id-ID-GadisNeural", "id-ID-ArdiNeural"),
+    "ja": ("ja-JP-NanamiNeural", "ja-JP-KeitaNeural"),
+    "ko": ("ko-KR-SunHiNeural", "ko-KR-InJoonNeural"),
+    "es": ("es-ES-ElviraNeural", "es-ES-AlvaroNeural"),
+    "fr": ("fr-FR-DeniseNeural", "fr-FR-HenriNeural"),
+}
+
+_TTS_LANG_ALIASES: dict[str, str] = {
+    "hi": "hi",
+    "hindi": "hi",
+    "en-in": "en-in",
+    "in": "en-in",
+    "en-us": "en-us",
+    "us": "en-us",
+    "en-gb": "en-gb",
+    "en-uk": "en-gb",
+    "gb": "en-gb",
+    "uk": "en-gb",
+    "ur": "ur",
+    "urdu": "ur",
+    "ar": "ar",
+    "arabic": "ar",
+    "id": "id",
+    "indo": "id",
+    "ja": "ja",
+    "jp": "ja",
+    "ko": "ko",
+    "kr": "ko",
+    "es": "es",
+    "fr": "fr",
+}
+
 REACT_COOLDOWN_SECONDS = 10.0
 ALLOWED_REACTION_EMOJIS = frozenset({
     "👍", "👎", "❤", "🔥", "🎉", "🤩", "👏", "😁", "🤔",
@@ -58,10 +100,40 @@ _HINGLISH_CUES_RE = re.compile(
     r"\b(kya|hai|nahi|nhi|bhai|yaar|aaj|kal|mera|tera|hum|tum|kaise|kaisa|accha|achha|batao|karo|shuru)\b",
     re.IGNORECASE,
 )
+_JAPANESE_RE = re.compile(r"[\u3040-\u30FF]")
+_KOREAN_RE = re.compile(r"[\uAC00-\uD7AF\u1100-\u11FF]")
+_ARABIC_SCRIPT_RE = re.compile(r"[\u0600-\u06FF]")
+_INDONESIAN_CUES_RE = re.compile(
+    r"\b(apa|tidak|bisa|sudah|belum|kamu|saya|aku|yang|dengan|untuk|dari|ini|itu|saja|banget|gimana|kenapa|dong|mantap)\b",
+    re.IGNORECASE,
+)
 
 # Optional curated emoji -> Telegram sticker file_id map.
 # Telegram sticker file_ids are bot-specific, so leave empty or populate for your bot token.
 EMOJI_STICKER_MAP: dict[str, str] = {}
+
+# Curated SFW sticker packs for playful sticker-to-sticker replies (DM or reply-to-bot).
+# Override via comma-separated SAFE_STICKER_PACK_NAMES in .env if desired.
+DEFAULT_SAFE_STICKER_PACKS: tuple[str, ...] = (
+    "kittysforlife_by_fStikBot",
+    "pk_855927_by_Ctikerubot",
+    "catosm_by_fStikBot",
+    "vshvddvzhvzhazh_by_fStikBot",
+    "itsvenc",
+    "SojaoaursonedopilisKeMons",
+    "LifeNowdays",
+)
+_env_packs = os.getenv("SAFE_STICKER_PACK_NAMES", "").strip()
+SAFE_STICKER_PACKS: tuple[str, ...] = (
+    tuple(x.strip() for x in _env_packs.split(",") if x.strip())
+    if _env_packs
+    else DEFAULT_SAFE_STICKER_PACKS
+)
+
+# RAM-only cache: pack_name -> list of (emoji, file_id)
+_sticker_pack_cache: dict[str, list[tuple[str, str]]] = {}
+_sticker_pack_failed_at: dict[str, float] = {}
+_STICKER_PACK_RETRY_SECONDS = 600.0
 
 _react_cooldowns: dict[int, float] = {}
 
@@ -77,11 +149,57 @@ _QUOTE_COLORS = (
 )
 
 
-def pick_tts_voice(text: str) -> str:
-    """Choose a natural Hindi or Indian English edge-tts voice automatically."""
-    if _DEVANAGARI_RE.search(text) or _HINGLISH_CUES_RE.search(text):
-        return VOICE_HI_IN
-    return VOICE_EN_IN
+def parse_speak_args(raw_args: str) -> tuple[str, str | None, str]:
+    """Parse leading voice flags (-m/-f and -lang) from /speak arguments.
+
+    Returns (gender, lang_key_or_none, remaining_text).
+    """
+    gender = "female"
+    lang: str | None = None
+    tokens = raw_args.split()
+    idx = 0
+    while idx < len(tokens):
+        tok = tokens[idx]
+        if not tok.startswith("-") or len(tok) < 2:
+            break
+        key = tok.lstrip("-").lower()
+        if key in ("m", "male"):
+            gender = "male"
+            idx += 1
+        elif key in ("f", "female"):
+            gender = "female"
+            idx += 1
+        elif key in _TTS_LANG_ALIASES:
+            lang = _TTS_LANG_ALIASES[key]
+            idx += 1
+        else:
+            break
+    remaining = " ".join(tokens[idx:]).strip()
+    return gender, lang, remaining
+
+
+def detect_tts_lang(text: str) -> str:
+    """Auto-detect language/accent key from text script and common cues."""
+    if _JAPANESE_RE.search(text):
+        return "ja"
+    if _KOREAN_RE.search(text):
+        return "ko"
+    if _DEVANAGARI_RE.search(text):
+        return "hi"
+    if _ARABIC_SCRIPT_RE.search(text):
+        return "ur"
+    if _INDONESIAN_CUES_RE.search(text):
+        return "id"
+    if _HINGLISH_CUES_RE.search(text):
+        return "hi"
+    return "en-in"
+
+
+def pick_tts_voice(text: str, *, gender: str = "female", lang: str | None = None) -> str:
+    """Choose a neural edge-tts voice matching gender and language/accent."""
+    lang_key = lang if lang in TTS_VOICES else detect_tts_lang(text)
+    female_voice, male_voice = TTS_VOICES[lang_key]
+    return male_voice if gender == "male" else female_voice
 
 
 def _load_font(size: int, bold: bool = False) -> Any:
@@ -163,13 +281,17 @@ async def cmd_speak(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         )
         return
 
-    raw_text = re.sub(r"^/speak(?:@\w+)?\s*", "", message.text or "", count=1, flags=re.IGNORECASE).strip()
+    raw_args = re.sub(r"^/speak(?:@\w+)?\s*", "", message.text or "", count=1, flags=re.IGNORECASE).strip()
+    gender, lang, raw_text = parse_speak_args(raw_args)
     if not raw_text and message.reply_to_message:
         raw_text = (message.reply_to_message.text or message.reply_to_message.caption or "").strip()
 
     if not raw_text:
         await message.reply_text(
-            "Usage: <code>/speak hello everyone</code> or reply to a message with <code>/speak</code>.",
+            "Usage: <code>/speak hello everyone</code> (or reply with <code>/speak</code>).\n"
+            "Flags: <code>-m</code> male, <code>-f</code> female, and accent tags "
+            "<code>-hi -en-in -en-us -en-gb -ur -ar -id -ja -ko -es -fr</code>.\n"
+            "Example: <code>/speak -m -en-gb good morning</code>",
             parse_mode=ParseMode.HTML,
         )
         return
@@ -177,7 +299,7 @@ async def cmd_speak(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if len(raw_text) > SPEAK_MAX_CHARS:
         raw_text = raw_text[:SPEAK_MAX_CHARS].rstrip() + "..."
 
-    voice = pick_tts_voice(raw_text)
+    voice = pick_tts_voice(raw_text, gender=gender, lang=lang)
     try:
         await context.bot.send_chat_action(
             chat_id=message.chat_id,
@@ -470,6 +592,72 @@ async def maybe_handle_react_trigger(
     return True
 
 
+async def _load_safe_sticker_pack(
+    context: ContextTypes.DEFAULT_TYPE, pack_name: str
+) -> list[tuple[str, str]]:
+    """Fetch and cache (emoji, file_id) pairs for one curated SFW pack in RAM."""
+    if pack_name in _sticker_pack_cache:
+        return _sticker_pack_cache[pack_name]
+
+    now = time.monotonic()
+    last_fail = _sticker_pack_failed_at.get(pack_name)
+    if last_fail is not None and now - last_fail < _STICKER_PACK_RETRY_SECONDS:
+        return []
+
+    try:
+        sticker_set = await context.bot.get_sticker_set(pack_name)
+        entries = [
+            ((s.emoji or "").strip(), s.file_id)
+            for s in (sticker_set.stickers or [])
+            if getattr(s, "file_id", None)
+        ]
+        if entries:
+            _sticker_pack_cache[pack_name] = entries
+            _sticker_pack_failed_at.pop(pack_name, None)
+            return entries
+    except TelegramError as exc:
+        logger.debug("Could not fetch sticker pack %s: %s", pack_name, exc)
+    except Exception as exc:
+        logger.debug("Unexpected error loading sticker pack %s: %s", pack_name, exc)
+
+    _sticker_pack_failed_at[pack_name] = now
+    return []
+
+
+async def _pick_safe_reply_sticker(
+    context: ContextTypes.DEFAULT_TYPE, target_emoji: str
+) -> str | None:
+    """Pick an emoji-matched (or random) sticker from curated SFW packs."""
+    if not SAFE_STICKER_PACKS:
+        return None
+
+    pack_order = list(SAFE_STICKER_PACKS)
+    random.shuffle(pack_order)
+
+    # First pass: try to load up to 3 uncached packs or check already cached packs for an emoji match
+    all_entries: list[tuple[str, str]] = []
+    loaded_new = 0
+    for pack_name in pack_order:
+        if pack_name in _sticker_pack_cache:
+            entries = _sticker_pack_cache[pack_name]
+        elif loaded_new < 3:
+            entries = await _load_safe_sticker_pack(context, pack_name)
+            loaded_new += 1
+        else:
+            continue
+        all_entries.extend(entries)
+
+    if not all_entries:
+        return None
+
+    if target_emoji:
+        matches = [fid for em, fid in all_entries if em == target_emoji]
+        if matches:
+            return random.choice(matches)
+
+    return random.choice([fid for _, fid in all_entries])
+
+
 async def handle_sticker_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Reply playfully to stickers in PM or when directly replying to the bot."""
     message = update.effective_message
@@ -487,6 +675,8 @@ async def handle_sticker_message(update: Update, context: ContextTypes.DEFAULT_T
         return
 
     emoji = (message.sticker.emoji or "").strip()
+
+    # 1. Manual emoji override map (if populated)
     mapped_id = EMOJI_STICKER_MAP.get(emoji)
     if mapped_id:
         try:
@@ -495,7 +685,16 @@ async def handle_sticker_message(update: Update, context: ContextTypes.DEFAULT_T
         except TelegramError:
             pass
 
-    # Fallback: react with the matching allowed emoji if valid
+    # 2. Curated SFW sticker packs (emoji match first, else random safe sticker)
+    safe_id = await _pick_safe_reply_sticker(context, emoji)
+    if safe_id:
+        try:
+            await message.reply_sticker(sticker=safe_id, reply_to_message_id=message.message_id)
+            return
+        except TelegramError:
+            pass
+
+    # 3. Fallback: react with the matching allowed emoji if valid
     react_emoji = emoji if emoji in ALLOWED_REACTION_EMOJIS else "👍"
     try:
         await context.bot.set_message_reaction(

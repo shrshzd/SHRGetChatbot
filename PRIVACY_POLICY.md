@@ -2,7 +2,7 @@
 
 **Effective Date:** `30 December 2026`
 
-**Last Updated:** `29 December 2026`
+**Last Updated:** `31 December 2026`
 
 This Privacy Policy explains how **SHR Get Chatbot** (`@SHRGetChatbot`), part of the **SHR Ecosystem** (alongside `@SHRGetMediaBot` and `@SHRGetTranslationBot`), collects, processes, stores, and deletes information when you interact with it on Telegram.
 
@@ -70,7 +70,7 @@ When you explicitly trigger voice or audio processing (maximum **5 MB**, includi
 
 ## 9. Text-to-Voice (`/speak`), Quote Stickers (`/q`), and Reactions
 
-- **Text-to-Voice (`/speak`):** Accepts up to **600 characters** (typed or from a replied message) and sends only that text to Microsoft Edge's online neural speech service via `edge-tts` using automatic Hindi/Hinglish or Indian English voice selection. Audio is built in RAM (`io.BytesIO`) and optionally converted to OGG Opus via `ffmpeg` pipes if installed; no audio file is saved to disk.
+- **Text-to-Voice (`/speak`):** Accepts up to **600 characters** (typed or from a replied message) and sends only that text to Microsoft Edge's online neural speech service via `edge-tts` using automatic language/accent detection or optional gender/accent flags (`-m`/`-f` and supported language tags). Audio is built in RAM (`io.BytesIO`) and optionally converted to OGG Opus via `ffmpeg` pipes if installed; no audio file is saved to disk.
 - **Quote Stickers (`/q` / `/quote`):** Renders dark-theme 512px WebP quote stickers purely in RAM using Pillow (`io.BytesIO`). If the quoted user has a public Telegram profile photo, the bot fetches the smallest thumbnail in memory solely to draw the circular avatar and discards it immediately after rendering.
 - **Emoji Reactions (`SHR react <emoji>`):** Applies reactions from a restricted clean emoji whitelist using Telegram's Bot API with a 10-second per-user cooldown kept in RAM.
 - **Sticker Replies:** Works only in private chats or direct replies to the bot.
@@ -94,7 +94,7 @@ When you run `/remind <duration> <text>`, the bot stores your reminder in the lo
 Card collection spawns are **disabled by default** in every group until an admin runs `/games on`. While enabled:
 
 - Each non-bot group text message increments an integer counter (`msg_count`) inside `group_settings`.
-- Every **40 to 80 messages** (randomized interval), the bot queries the public **Jikan API** (`https://api.jikan.moe/v4/characters`) for SFW character metadata and image URLs (or falls back to a small built-in offline list). **No user personal data is sent to Jikan.**
+- Every **40 to 80 messages** (randomized interval), the bot queries the public **Jikan API** (`https://api.jikan.moe/v4/characters`) for SFW character metadata and image URLs, with a curated built-in character list and optional **Wikipedia REST summary thumbnail** lookup as fallback. **No user personal data is sent to Jikan or Wikipedia.**
 - When a user claims a card with `/collect` or `/guess`, only the card name, anime title, image URL, user ID, and display name are saved in `card_collections` for `/collection` and `/top`.
 
 ## 13. Third-Party Services
@@ -105,7 +105,7 @@ Depending on which feature you use, limited data may be transmitted to:
 - **OpenCode API (Optional Fallback):** Used **only** if all configured Gemini keys fail and `OPENCODE_API_KEY` is set (`deepseek-v4.1-flash-free`, `hy4-flash-free`, `mimo-v2.6-flash-free`).
 - **DuckDuckGo Search (`ddgs`):** Receives sanitized search queries (not full chat history) during `/search` fallback or eligible auto-search queries.
 - **Microsoft Edge Neural TTS (`edge-tts`):** Receives only the text passed to `/speak` (max 600 characters).
-- **Jikan API:** Public read-only anime character metadata endpoint used only when `/games on` triggers a spawn.
+- **Jikan API & Wikipedia REST API:** Public read-only endpoints used for SFW character metadata and thumbnail fallbacks only when `/games on` triggers a spawn.
 
 Each third-party service handles data under its own privacy policy and terms.
 

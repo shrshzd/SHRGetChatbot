@@ -2867,6 +2867,15 @@ async def handle_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE
 
     group = is_group_chat(message)
     if group:
+        # Never let the AI chat model hallucinate answers for active card game spawns
+        if reply_msg is not None:
+            spawn_cmd = games.get_active_spawn_claim_command(message.chat_id, reply_msg.message_id)
+            if spawn_cmd is not None:
+                await message.reply_text(
+                    f"Use <code>/{spawn_cmd} &lt;name&gt;</code> to claim this card!",
+                    parse_mode=ParseMode.HTML,
+                )
+                return
         if not should_activate_in_group(message, text, bot_id):
             return
         if not is_reply_to_bot(message, bot_id) and STANDALONE_GREETING_RE.match(text):

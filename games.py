@@ -12,7 +12,10 @@ Features:
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import html
+import io
 import logging
 import random
 import re
@@ -31,28 +34,332 @@ logger = logging.getLogger("shr_get_chatbot.games")
 
 JIKAN_CHARACTERS_URL = "https://api.jikan.moe/v4/characters"
 
-# Small SFW offline fallback list if Jikan API is rate-limited or unreachable
+# Curated SFW multi-universe character pool (anime, manga, manhwa, cartoons, comics, Indian shows)
 FALLBACK_CHARACTERS: tuple[tuple[str, str], ...] = (
+    # Existing anime classics
     ("Naruto Uzumaki", "Naruto"),
-    ("Monkey D. Luffy", "One Piece"),
-    ("Son Goku", "Dragon Ball"),
-    ("Levi Ackerman", "Attack on Titan"),
-    ("Satoru Gojo", "Jujutsu Kaisen"),
-    ("Tanjiro Kamado", "Demon Slayer"),
-    ("Eren Yeager", "Attack on Titan"),
-    ("Light Yagami", "Death Note"),
-    ("L Lawliet", "Death Note"),
-    ("Roronoa Zoro", "One Piece"),
-    ("Edward Elric", "Fullmetal Alchemist"),
     ("Itachi Uchiha", "Naruto"),
     ("Kakashi Hatake", "Naruto"),
-    ("Saitama", "One-Punch Man"),
+    ("Monkey D. Luffy", "One Piece"),
+    ("Roronoa Zoro", "One Piece"),
+    ("Levi Ackerman", "Attack on Titan"),
+    ("Eren Yeager", "Attack on Titan"),
+    ("Satoru Gojo", "Jujutsu Kaisen"),
+    ("Tanjiro Kamado", "Demon Slayer"),
+    ("Light Yagami", "Death Note"),
+    ("L Lawliet", "Death Note"),
     ("Shigeo Kageyama", "Mob Psycho 100"),
     ("Izuku Midoriya", "My Hero Academia"),
     ("Spike Spiegel", "Cowboy Bebop"),
     ("Killua Zoldyck", "Hunter x Hunter"),
     ("Gon Freecss", "Hunter x Hunter"),
+
+    # Komi Can't Communicate
+    ("Shouko Komi", "Komi Can't Communicate"),
+    ("Hitohito Tadano", "Komi Can't Communicate"),
+    ("Najimi Osana", "Komi Can't Communicate"),
+
+    # The Helpful Fox Senko-san
+    ("Senko", "The Helpful Fox Senko-san"),
+    ("Kuroto Nakano", "The Helpful Fox Senko-san"),
+    ("Shiro", "The Helpful Fox Senko-san"),
+
+    # That Time I Got Reincarnated as a Slime
+    ("Rimuru Tempest", "That Time I Got Reincarnated as a Slime"),
+    ("Veldora Tempest", "That Time I Got Reincarnated as a Slime"),
+    ("Milim Nava", "That Time I Got Reincarnated as a Slime"),
+    ("Benimaru", "That Time I Got Reincarnated as a Slime"),
+
+    # Love Advice from the Great Duke of Hell
+    ("Paul", "Love Advice from the Great Duke of Hell"),
+    ("Astaroth", "Love Advice from the Great Duke of Hell"),
+    ("Elena", "Love Advice from the Great Duke of Hell"),
+
+    # The Greatest Estate Developer
+    ("Lloyd Frontera", "The Greatest Estate Developer"),
+    ("Javier Asrahan", "The Greatest Estate Developer"),
+    ("Alicia Termina Magentano", "The Greatest Estate Developer"),
+
+    # One Punch Man
+    ("Saitama", "One-Punch Man"),
+    ("Genos", "One-Punch Man"),
+    ("Tatsumaki", "One-Punch Man"),
+    ("Garou", "One-Punch Man"),
+    ("King", "One-Punch Man"),
+
+    # Dragon Ball (all series)
+    ("Son Goku", "Dragon Ball"),
+    ("Vegeta", "Dragon Ball"),
+    ("Gohan", "Dragon Ball"),
+    ("Piccolo", "Dragon Ball"),
+    ("Future Trunks", "Dragon Ball"),
+    ("Frieza", "Dragon Ball"),
+    ("Broly", "Dragon Ball"),
+    ("Beerus", "Dragon Ball"),
+
+    # We Bare Bears
+    ("Grizzly", "We Bare Bears"),
+    ("Panda", "We Bare Bears"),
+    ("Ice Bear", "We Bare Bears"),
+
+    # The Powerpuff Girls (classic & PPGZ anime)
+    ("Blossom", "The Powerpuff Girls"),
+    ("Bubbles", "The Powerpuff Girls"),
+    ("Buttercup", "The Powerpuff Girls"),
+    ("Mojo Jojo", "The Powerpuff Girls"),
+    ("Professor Utonium", "The Powerpuff Girls"),
+
+    # Fullmetal Alchemist
+    ("Edward Elric", "Fullmetal Alchemist"),
+    ("Alphonse Elric", "Fullmetal Alchemist"),
+    ("Roy Mustang", "Fullmetal Alchemist"),
+    ("Winry Rockbell", "Fullmetal Alchemist"),
+
+    # Dr. Stone
+    ("Senku Ishigami", "Dr. Stone"),
+    ("Taiju Oki", "Dr. Stone"),
+    ("Chrome", "Dr. Stone"),
+    ("Kohaku", "Dr. Stone"),
+
+    # Uncle Grandpa
+    ("Uncle Grandpa", "Uncle Grandpa"),
+    ("Pizza Steve", "Uncle Grandpa"),
+    ("Mr. Gus", "Uncle Grandpa"),
+    ("Belly Bag", "Uncle Grandpa"),
+
+    # Johnny Bravo
+    ("Johnny Bravo", "Johnny Bravo"),
+    ("Suzy", "Johnny Bravo"),
+    ("Carl Chryniszzswics", "Johnny Bravo"),
+
+    # Johnny Test
+    ("Johnny Test", "Johnny Test"),
+    ("Dukey", "Johnny Test"),
+    ("Susan Test", "Johnny Test"),
+    ("Mary Test", "Johnny Test"),
+
+    # Courage the Cowardly Dog
+    ("Courage", "Courage the Cowardly Dog"),
+    ("Muriel Bagge", "Courage the Cowardly Dog"),
+    ("Eustace Bagge", "Courage the Cowardly Dog"),
+
+    # Cyberpunk: Edgerunners
+    ("David Martinez", "Cyberpunk: Edgerunners"),
+    ("Lucy", "Cyberpunk: Edgerunners"),
+    ("Rebecca", "Cyberpunk: Edgerunners"),
+    ("Maine", "Cyberpunk: Edgerunners"),
+
+    # Frieren: Beyond Journey's End
     ("Frieren", "Frieren: Beyond Journey's End"),
+    ("Fern", "Frieren: Beyond Journey's End"),
+    ("Stark", "Frieren: Beyond Journey's End"),
+    ("Himmel", "Frieren: Beyond Journey's End"),
+
+    # The Misfit of Demon King Academy
+    ("Anos Voldigoad", "The Misfit of Demon King Academy"),
+    ("Misha Necron", "The Misfit of Demon King Academy"),
+    ("Sasha Necron", "The Misfit of Demon King Academy"),
+
+    # Solo Leveling
+    ("Sung Jinwoo", "Solo Leveling"),
+    ("Cha Hae-In", "Solo Leveling"),
+    ("Igris", "Solo Leveling"),
+    ("Beru", "Solo Leveling"),
+
+    # Steven Universe
+    ("Steven Universe", "Steven Universe"),
+    ("Garnet", "Steven Universe"),
+    ("Amethyst", "Steven Universe"),
+    ("Pearl", "Steven Universe"),
+
+    # The Jungle Book
+    ("Mowgli", "The Jungle Book"),
+    ("Baloo", "The Jungle Book"),
+    ("Bagheera", "The Jungle Book"),
+    ("Shere Khan", "The Jungle Book"),
+
+    # Moon Knight
+    ("Moon Knight", "Moon Knight"),
+    ("Marc Spector", "Moon Knight"),
+    ("Steven Grant", "Moon Knight"),
+    ("Khonshu", "Moon Knight"),
+
+    # Spider-Man (cartoons & anime)
+    ("Spider-Man", "Spider-Man"),
+    ("Peter Parker", "Spider-Man"),
+    ("Miles Morales", "Spider-Man"),
+    ("Spider-Gwen", "Spider-Man"),
+    ("Venom", "Spider-Man"),
+
+    # Avengers (cartoons & anime)
+    ("Iron Man", "Avengers"),
+    ("Captain America", "Avengers"),
+    ("Thor", "Avengers"),
+    ("Hulk", "Avengers"),
+    ("Black Widow", "Avengers"),
+    ("Hawkeye", "Avengers"),
+
+    # DC (all shows)
+    ("Batman", "DC"),
+    ("Superman", "DC"),
+    ("Wonder Woman", "DC"),
+    ("The Flash", "DC"),
+    ("Green Lantern", "DC"),
+    ("Joker", "DC"),
+    ("Robin", "DC"),
+
+    # Ed, Edd n Eddy
+    ("Ed", "Ed, Edd n Eddy"),
+    ("Edd", "Ed, Edd n Eddy"),
+    ("Eddy", "Ed, Edd n Eddy"),
+    ("Plank", "Ed, Edd n Eddy"),
+
+    # Pokemon (all series)
+    ("Pikachu", "Pokemon"),
+    ("Ash Ketchum", "Pokemon"),
+    ("Charizard", "Pokemon"),
+    ("Mewtwo", "Pokemon"),
+    ("Greninja", "Pokemon"),
+    ("Lucario", "Pokemon"),
+    ("Eevee", "Pokemon"),
+
+    # Beyblade (all series)
+    ("Tyson Granger", "Beyblade"),
+    ("Kai Hiwatari", "Beyblade"),
+    ("Gingka Hagane", "Beyblade"),
+    ("Ryuga", "Beyblade"),
+    ("Valt Aoi", "Beyblade"),
+
+    # Avatar: The Last Airbender
+    ("Aang", "Avatar: The Last Airbender"),
+    ("Katara", "Avatar: The Last Airbender"),
+    ("Sokka", "Avatar: The Last Airbender"),
+    ("Toph Beifong", "Avatar: The Last Airbender"),
+    ("Zuko", "Avatar: The Last Airbender"),
+    ("Iroh", "Avatar: The Last Airbender"),
+    ("Appa", "Avatar: The Last Airbender"),
+
+    # Doraemon
+    ("Doraemon", "Doraemon"),
+    ("Nobita Nobi", "Doraemon"),
+    ("Shizuka Minamoto", "Doraemon"),
+    ("Gian", "Doraemon"),
+    ("Suneo", "Doraemon"),
+
+    # Shinchan
+    ("Shinchan Nohara", "Shinchan"),
+    ("Shiro", "Shinchan"),
+    ("Kazama", "Shinchan"),
+    ("Himawari", "Shinchan"),
+
+    # Dandadan
+    ("Momo Ayase", "Dandadan"),
+    ("Okarun", "Dandadan"),
+    ("Turbo Granny", "Dandadan"),
+    ("Seiko Ayase", "Dandadan"),
+
+    # Transformers (all series)
+    ("Optimus Prime", "Transformers"),
+    ("Bumblebee", "Transformers"),
+    ("Megatron", "Transformers"),
+    ("Starscream", "Transformers"),
+    ("Soundwave", "Transformers"),
+
+    # Spy x Family
+    ("Loid Forger", "Spy x Family"),
+    ("Yor Forger", "Spy x Family"),
+    ("Anya Forger", "Spy x Family"),
+    ("Bond Forger", "Spy x Family"),
+
+    # Zak Storm
+    ("Zak Storm", "Zak Storm"),
+    ("Calabrass", "Zak Storm"),
+    ("Cece", "Zak Storm"),
+    ("Clovis", "Zak Storm"),
+
+    # Slugterra
+    ("Eli Shane", "Slugterra"),
+    ("Burpy", "Slugterra"),
+    ("Trixie Sting", "Slugterra"),
+    ("Pronto", "Slugterra"),
+
+    # Reincarnated as a Sword
+    ("Fran", "Reincarnated as a Sword"),
+    ("Teacher", "Reincarnated as a Sword"),
+
+    # So I'm a Spider, So What?
+    ("Kumoko", "So I'm a Spider, So What?"),
+    ("Shun", "So I'm a Spider, So What?"),
+
+    # Chhota Bheem
+    ("Chhota Bheem", "Chhota Bheem"),
+    ("Raju", "Chhota Bheem"),
+    ("Chutki", "Chhota Bheem"),
+    ("Jaggu", "Chhota Bheem"),
+    ("Kalia", "Chhota Bheem"),
+
+    # Phineas and Ferb
+    ("Phineas Flynn", "Phineas and Ferb"),
+    ("Ferb Fletcher", "Phineas and Ferb"),
+    ("Perry the Platypus", "Phineas and Ferb"),
+    ("Dr. Doofenshmirtz", "Phineas and Ferb"),
+    ("Candace Flynn", "Phineas and Ferb"),
+
+    # Oggy and the Cockroaches
+    ("Oggy", "Oggy and the Cockroaches"),
+    ("Jack", "Oggy and the Cockroaches"),
+    ("Joey", "Oggy and the Cockroaches"),
+    ("Marky", "Oggy and the Cockroaches"),
+    ("Dee Dee", "Oggy and the Cockroaches"),
+
+    # Motu Patlu
+    ("Motu", "Motu Patlu"),
+    ("Patlu", "Motu Patlu"),
+    ("Dr. Jhatka", "Motu Patlu"),
+    ("Ghasitaram", "Motu Patlu"),
+    ("John the Don", "Motu Patlu"),
+
+    # Bocchi the Rock!
+    ("Hitori Gotoh", "Bocchi the Rock!"),
+    ("Nijika Ijichi", "Bocchi the Rock!"),
+    ("Ryo Yamada", "Bocchi the Rock!"),
+    ("Ikuyo Kita", "Bocchi the Rock!"),
+
+    # Popeye
+    ("Popeye", "Popeye"),
+    ("Olive Oyl", "Popeye"),
+    ("Bluto", "Popeye"),
+
+    # SpongeBob SquarePants
+    ("SpongeBob SquarePants", "SpongeBob SquarePants"),
+    ("Patrick Star", "SpongeBob SquarePants"),
+    ("Squidward Tentacles", "SpongeBob SquarePants"),
+    ("Mr. Krabs", "SpongeBob SquarePants"),
+    ("Sandy Cheeks", "SpongeBob SquarePants"),
+    ("Plankton", "SpongeBob SquarePants"),
+
+    # Power Rangers (all series)
+    ("Jason Lee Scott", "Power Rangers"),
+    ("Tommy Oliver", "Power Rangers"),
+    ("Kimberly Hart", "Power Rangers"),
+    ("Lord Zedd", "Power Rangers"),
+    ("Zordon", "Power Rangers"),
+
+    # Tom and Jerry
+    ("Tom", "Tom and Jerry"),
+    ("Jerry", "Tom and Jerry"),
+    ("Spike", "Tom and Jerry"),
+
+    # Zig & Sharko
+    ("Zig", "Zig & Sharko"),
+    ("Sharko", "Zig & Sharko"),
+    ("Marina", "Zig & Sharko"),
+    ("Bernie", "Zig & Sharko"),
+
+    # Dexter's Laboratory
+    ("Dexter", "Dexter's Laboratory"),
+    ("Dee Dee", "Dexter's Laboratory"),
+    ("Mandark", "Dexter's Laboratory"),
 )
 
 
@@ -67,6 +374,18 @@ class ActiveSpawn:
 
 # Active spawns per group chat (lightweight RAM dict)
 _active_spawns: dict[int, ActiveSpawn] = {}
+
+
+def get_active_spawn_claim_command(
+    chat_id: int, reply_to_message_id: int | None
+) -> str | None:
+    """Return the active claim command if replying directly to the current card spawn."""
+    if reply_to_message_id is None:
+        return None
+    spawn = _active_spawns.get(chat_id)
+    if spawn is None or spawn.message_id != reply_to_message_id:
+        return None
+    return spawn.claim_command
 
 
 def _get_storage(context: ContextTypes.DEFAULT_TYPE) -> BotStorage:
@@ -93,6 +412,26 @@ async def _is_admin(message: Message, context: ContextTypes.DEFAULT_TYPE) -> boo
 def _normalize_name(raw: str) -> str:
     return re.sub(r"[^a-z0-9\s]+", " ", (raw or "").lower()).strip()
 
+# Deterministic card rarity tiers (zero DB migration required)
+_RARITY_TIERS: tuple[tuple[int, str, str], ...] = (
+    (93, "Legendary", "🟡"),
+    (78, "Epic", "🟣"),
+    (50, "Rare", "🔵"),
+    (0, "Common", "⚪"),
+)
+
+
+def get_card_rarity(card_name: str) -> tuple[str, str]:
+    """Return a consistent (rarity_label, badge_emoji) pair for a character name."""
+    norm = _normalize_name(card_name)
+    digest = hashlib.blake2b(norm.encode("utf-8"), digest_size=2).digest()
+    bucket = int.from_bytes(digest, "big") % 100
+    for threshold, label, badge in _RARITY_TIERS:
+        if bucket >= threshold:
+            return label, badge
+    return "Common", "⚪"
+
+
 
 def matches_character_name(guess: str, actual_name: str) -> bool:
     """Fuzzy/partial character name match (first name, last name, or >=3-char token)."""
@@ -115,39 +454,142 @@ def matches_character_name(guess: str, actual_name: str) -> bool:
     return False
 
 
+_HTTP_HEADERS = {
+    "User-Agent": "SHRGetChatbot/2.0 (+https://github.com/shrshzd/SHRGetChatbot)",
+    "Accept": "application/json",
+}
+_IMAGE_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (compatible; SHRGetChatbot/2.0)",
+    "Accept": "image/*,*/*;q=0.8",
+}
+_MAX_IMAGE_BYTES = 5 * 1024 * 1024
+_CHARACTER_CACHE_LIMIT = 75
+_character_cache: list[tuple[str, str, str]] = []
+
+
 async def _fetch_random_jikan_character() -> tuple[str, str, str]:
-    """Fetch a random popular SFW anime character from Jikan API with offline fallback."""
+    """Fetch a random popular SFW anime character from Jikan API with retry & RAM cache."""
+    for attempt in range(2):
+        try:
+            page = random.randint(1, 15)
+            async with httpx.AsyncClient(timeout=12.0, headers=_HTTP_HEADERS) as client:
+                resp = await client.get(
+                    JIKAN_CHARACTERS_URL,
+                    params={"order_by": "favorites", "sort": "desc", "limit": 25, "page": page},
+                )
+            if resp.status_code == 200:
+                items = resp.json().get("data") or []
+                valid: list[tuple[str, str, str]] = []
+                for item in items:
+                    name = str(item.get("name") or "").strip()
+                    if "," in name:
+                        parts = [p.strip() for p in name.split(",", 1)]
+                        if len(parts) == 2 and parts[0] and parts[1]:
+                            name = f"{parts[1]} {parts[0]}"
+                    img = (
+                        ((item.get("images") or {}).get("jpg") or {}).get("image_url")
+                        or ((item.get("images") or {}).get("webp") or {}).get("image_url")
+                        or ""
+                    )
+                    if name and img:
+                        valid.append((name, "Anime", str(img)))
+                if valid:
+                    _character_cache.extend(valid)
+                    if len(_character_cache) > _CHARACTER_CACHE_LIMIT:
+                        del _character_cache[: len(_character_cache) - _CHARACTER_CACHE_LIMIT]
+                    return random.choice(valid)
+            elif resp.status_code == 429 and attempt == 0:
+                await asyncio.sleep(1.0)
+                continue
+            else:
+                logger.warning("Jikan API returned status %s (attempt %s)", resp.status_code, attempt + 1)
+        except Exception as exc:
+            logger.warning("Jikan API fetch failed (attempt %s): %s", attempt + 1, exc)
+            if attempt == 0:
+                await asyncio.sleep(0.6)
+
+    if _character_cache:
+        return random.choice(_character_cache)
+
+    name, show = random.choice(FALLBACK_CHARACTERS)
+    img = await _fetch_curated_image(name, show)
+    return name, show, img
+
+
+_curated_image_cache: dict[str, str] = {}
+
+
+async def _fetch_curated_image(name: str, show: str) -> str:
+    """Try Jikan character search or Wikipedia summary thumbnail for curated characters."""
+    cache_key = f"{name.lower()}|{show.lower()}"
+    if cache_key in _curated_image_cache:
+        return _curated_image_cache[cache_key]
+
+    # 1. Try Jikan search (covers anime & manga)
     try:
-        page = random.randint(1, 15)
-        async with httpx.AsyncClient(timeout=10.0) as client:
+        async with httpx.AsyncClient(timeout=8.0, headers=_HTTP_HEADERS) as client:
             resp = await client.get(
                 JIKAN_CHARACTERS_URL,
-                params={"order_by": "favorites", "sort": "desc", "limit": 25, "page": page},
+                params={"q": name, "limit": 1},
             )
         if resp.status_code == 200:
             items = resp.json().get("data") or []
-            valid: list[tuple[str, str, str]] = []
-            for item in items:
-                name = str(item.get("name") or "").strip()
-                # Convert "Last, First" format if returned by Jikan
-                if "," in name:
-                    parts = [p.strip() for p in name.split(",", 1)]
-                    if len(parts) == 2 and parts[0] and parts[1]:
-                        name = f"{parts[1]} {parts[0]}"
+            if items:
                 img = (
-                    ((item.get("images") or {}).get("jpg") or {}).get("image_url")
-                    or ((item.get("images") or {}).get("webp") or {}).get("image_url")
+                    ((items[0].get("images") or {}).get("jpg") or {}).get("image_url")
+                    or ((items[0].get("images") or {}).get("webp") or {}).get("image_url")
                     or ""
                 )
-                if name and img:
-                    valid.append((name, "Anime", str(img)))
-            if valid:
-                return random.choice(valid)
+                if img:
+                    _curated_image_cache[cache_key] = str(img)
+                    return str(img)
     except Exception as exc:
-        logger.debug("Jikan API fetch failed, using fallback list: %s", exc)
+        logger.debug("Curated Jikan search failed for %s: %s", name, exc)
 
-    name, anime = random.choice(FALLBACK_CHARACTERS)
-    return name, anime, ""
+    # 2. Try Wikipedia REST summary thumbnail (covers cartoons, comics, Indian shows)
+    for title in (f"{name} ({show})", name):
+        try:
+            slug = title.replace(" ", "_")
+            url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{slug}"
+            async with httpx.AsyncClient(timeout=6.0, follow_redirects=True, headers=_HTTP_HEADERS) as client:
+                resp = await client.get(url)
+            if resp.status_code == 200:
+                thumb = ((resp.json().get("thumbnail") or {}).get("source")) or ""
+                if thumb:
+                    _curated_image_cache[cache_key] = str(thumb)
+                    return str(thumb)
+        except Exception as exc:
+            logger.debug("Wikipedia thumbnail lookup failed for %s: %s", title, exc)
+
+    _curated_image_cache[cache_key] = ""
+    return ""
+
+
+async def _pick_spawn_character() -> tuple[str, str, str]:
+    """Mix curated multi-universe shows (55%) with random Jikan anime characters (45%)."""
+    if random.random() < 0.55:
+        name, show = random.choice(FALLBACK_CHARACTERS)
+        img = await _fetch_curated_image(name, show)
+        return name, show, img
+    return await _fetch_random_jikan_character()
+
+
+async def _download_image_bytes(image_url: str) -> bytes | None:
+    """Download card image bytes into RAM so Telegram does not fail on hotlink blocks."""
+    try:
+        async with httpx.AsyncClient(
+            timeout=10.0,
+            follow_redirects=True,
+            headers=_IMAGE_HEADERS,
+        ) as client:
+            resp = await client.get(image_url)
+        if resp.status_code == 200 and resp.content and len(resp.content) <= _MAX_IMAGE_BYTES:
+            ctype = (resp.headers.get("content-type") or "").lower()
+            if not ctype or ctype.startswith("image/"):
+                return resp.content
+    except Exception as exc:
+        logger.debug("Card image download failed (%s): %s", image_url, exc)
+    return None
 
 
 async def maybe_spawn_card_on_message(
@@ -161,7 +603,7 @@ async def maybe_spawn_card_on_message(
     if not should_spawn:
         return
 
-    card_name, anime_title, image_url = await _fetch_random_jikan_character()
+    card_name, anime_title, image_url = await _pick_spawn_character()
     claim_cmd = random.choice(("collect", "guess"))
     spawn = ActiveSpawn(
         card_name=card_name,
@@ -173,22 +615,43 @@ async def maybe_spawn_card_on_message(
 
     hint_first = card_name.split()[0]
     hint_text = f"{hint_first[0]}{'_' * max(1, len(hint_first) - 1)}" if len(hint_first) >= 2 else "?"
+    rarity_label, rarity_badge = get_card_rarity(card_name)
     caption = (
         f"<b>A new character appeared!</b>\n"
+        f"Rarity: {rarity_badge} <b>{rarity_label}</b>\n"
         f"Hint: <code>{html.escape(hint_text)}</code> ({html.escape(anime_title)})\n\n"
         f"Claim it first with:\n<code>/{claim_cmd} &lt;name&gt;</code>"
     )
     thread_id = message.message_thread_id if getattr(message, "is_topic_message", False) else None
+    sent = None
     try:
         if image_url:
-            sent = await context.bot.send_photo(
-                chat_id=message.chat_id,
-                photo=image_url,
-                caption=caption,
-                parse_mode=ParseMode.HTML,
-                message_thread_id=thread_id,
-            )
-        else:
+            img_bytes = await _download_image_bytes(image_url)
+            if img_bytes:
+                buf = io.BytesIO(img_bytes)
+                buf.name = "card.jpg"
+                try:
+                    sent = await context.bot.send_photo(
+                        chat_id=message.chat_id,
+                        photo=buf,
+                        caption=caption,
+                        parse_mode=ParseMode.HTML,
+                        message_thread_id=thread_id,
+                    )
+                except TelegramError as exc:
+                    logger.debug("send_photo(bytes) failed: %s", exc)
+            if sent is None:
+                try:
+                    sent = await context.bot.send_photo(
+                        chat_id=message.chat_id,
+                        photo=image_url,
+                        caption=caption,
+                        parse_mode=ParseMode.HTML,
+                        message_thread_id=thread_id,
+                    )
+                except TelegramError as exc:
+                    logger.debug("send_photo(url) failed: %s", exc)
+        if sent is None:
             sent = await context.bot.send_message(
                 chat_id=message.chat_id,
                 text=caption,
@@ -278,9 +741,10 @@ async def _handle_claim(
         anime_title=spawn.anime_title,
         image_url=spawn.image_url,
     )
+    rarity_label, rarity_badge = get_card_rarity(spawn.card_name)
     await message.reply_text(
-        f"<b>{html.escape(display_name)}</b> claimed <b>{html.escape(spawn.card_name)}</b>! "
-        "Check your cards with /collection.",
+        f"<b>{html.escape(display_name)}</b> claimed {rarity_badge} <b>{html.escape(spawn.card_name)}</b> "
+        f"(<i>{rarity_label}</i>)! Check your cards with /collection.",
         parse_mode=ParseMode.HTML,
     )
 
@@ -305,7 +769,8 @@ async def cmd_collection(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         return
     lines = [f"<b>{html.escape(message.from_user.first_name or 'Your')} Collection ({len(cards)}):</b>"]
     for idx, (card_name, anime_title) in enumerate(cards[:25], 1):
-        lines.append(f"{idx}. {html.escape(card_name)}")
+        rarity_label, rarity_badge = get_card_rarity(card_name)
+        lines.append(f"{idx}. {rarity_badge} {html.escape(card_name)} <i>({rarity_label})</i>")
     if len(cards) > 25:
         lines.append(f"...and {len(cards) - 25} more.")
     await message.reply_text("\n".join(lines), parse_mode=ParseMode.HTML)

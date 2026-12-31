@@ -5,7 +5,7 @@ detail - Explain in detail
 summary - Summarize chat or message
 search - Search the web
 transcript - Transcribe voice or audio
-speak - Text to voice note
+speak - Voice note (-m/-f, accents)
 q - Quote message as sticker
 specs - Device tech specs
 codename - Device codename lookup
