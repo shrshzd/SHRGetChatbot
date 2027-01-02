@@ -1,5 +1,3 @@
-&lt;div align=&quot;center&quot;&gt;
-
 # SHR Get Chatbot
 
 **Your smart all-in-one AI companion for Telegram.**
@@ -7,8 +5,6 @@
 Part of the **SHR Ecosystem** alongside [@SHRGetMediaBot](https://t.me/SHRGetMediaBot) and [@SHRGetTranslationBot](https://t.me/SHRGetTranslationBot).
 
 [Open Bot](https://t.me/SHRGetChatbot) · [Updates](https://t.me/SHRGetUpdates) · [Support](https://t.me/SHRGetSupport) · [Privacy Policy](PRIVACY_POLICY.md)
-
-&lt;/div&gt;
 
 ## Overview
 
